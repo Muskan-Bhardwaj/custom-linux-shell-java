@@ -7,11 +7,27 @@ import java.util.Scanner;
 
 public class Main {
 
+    // Helper class to store background job metadata
+    private static class BackgroundJob {
+        int id;
+        long pid;
+        String command;
+        String status;
+
+        BackgroundJob(int id, long pid, String command, String status) {
+            this.id = id;
+            this.pid = pid;
+            this.command = command;
+            this.status = status;
+        }
+    }
+
     private static File currentDirectory =
             new File(System.getProperty("user.dir"));
             
-    // Keep track of background job tracking sequential counts
     private static int jobCounter = 1;
+    // Track the current background job for this stage
+    private static BackgroundJob activeJob = null;
 
     private static String findExecutable(String cmd) {
         String pathEnv = System.getenv("PATH");
@@ -216,7 +232,11 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
-                // Background tracking configuration (empty implementation context)
+                // Display the stored active job matching the strict padding format specifications
+                if (activeJob != null) {
+                    String formattedStatus = String.format("%-24s", activeJob.status);
+                    System.out.println("[" + activeJob.id + "]+  " + formattedStatus + activeJob.command);
+                }
             }
 
             else if (command.equals("echo")) {
@@ -387,7 +407,6 @@ public class Main {
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.directory(currentDirectory);
                         
-                        // Handle native standard output assignments
                         if (redirectStdoutFile != null) {
                             File f = new File(redirectStdoutFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
@@ -401,7 +420,6 @@ public class Main {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
 
-                        // Handle native standard error assignments
                         if (redirectStderrFile != null) {
                             File f = new File(redirectStderrFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
@@ -415,7 +433,6 @@ public class Main {
                             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                         }
 
-                        // Redirect process input stream to terminal safely
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
                         Process process = pb.start();
@@ -423,9 +440,13 @@ public class Main {
                         if (isBackground) {
                             long pid = process.pid();
                             System.out.println("[" + jobCounter + "] " + pid);
+                            
+                            // Reconstruction of the original command string execution context
+                            String cmdString = String.join(" ", parts) + " &";
+                            activeJob = new BackgroundJob(jobCounter, pid, cmdString, "Running");
+                            
                             jobCounter++;
                         } else {
-                            // Foreground blocks shell loop execution flow
                             process.waitFor();
                         }
 
