@@ -9,6 +9,9 @@ public class Main {
 
     private static File currentDirectory =
             new File(System.getProperty("user.dir"));
+            
+    // Keep track of background job tracking sequential counts
+    private static int jobCounter = 1;
 
     private static String findExecutable(String cmd) {
         String pathEnv = System.getenv("PATH");
@@ -155,6 +158,13 @@ public class Main {
             String input = sc.nextLine();
 
             List<String> parts = parseCommand(input);
+
+            // Check if the command should execute in the background
+            boolean isBackground = false;
+            if (!parts.isEmpty() && parts.get(parts.size() - 1).equals("&")) {
+                isBackground = true;
+                parts.remove(parts.size() - 1);
+            }
 
             String redirectStdoutFile = null;
             String redirectStderrFile = null;
@@ -407,7 +417,16 @@ public class Main {
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
                         Process process = pb.start();
-                        process.waitFor();
+                        
+                        if (isBackground) {
+                            // Fetch PID natively and display job assignment format without waiting
+                            long pid = process.pid();
+                            System.out.println("[" + jobCounter + "] " + pid);
+                            jobCounter++;
+                        } else {
+                            // Foreground process waits for completion
+                            process.waitFor();
+                        }
 
                     } catch (Exception e) {
                         e.printStackTrace();
