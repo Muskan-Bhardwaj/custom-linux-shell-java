@@ -31,14 +31,14 @@ public class Main {
     private static int jobCounter = 1;
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
-    // Shared reaping engine used before prompts and inside the jobs builtin
-    private static void reapCompletedJobs() {
+    // Reaping engine used automatically BEFORE each prompt
+    private static void automaticPromptReap() {
         int totalJobs = jobsList.size();
         if (totalJobs == 0) {
             return;
         }
 
-        // Step 1: Scan and register all newly terminated jobs synchronously first
+        // Step 1: Scan and register all newly terminated jobs
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = jobsList.get(i);
             if (job.status.equals("Running") && !job.process.isAlive()) {
@@ -49,7 +49,7 @@ public class Main {
             }
         }
 
-        // Step 2: Print out completed "Done" tasks using correct layout calculations
+        // Step 2: Print ONLY the completed "Done" tasks right before the prompt
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = jobsList.get(i);
             if (job.status.equals("Done")) {
@@ -65,7 +65,7 @@ public class Main {
             }
         }
 
-        // Step 3: Purge reaped "Done" tasks from table registry so they only print once
+        // Step 3: Purge those printed "Done" tasks from the tracking list
         Iterator<BackgroundJob> iterator = jobsList.iterator();
         while (iterator.hasNext()) {
             BackgroundJob job = iterator.next();
@@ -211,7 +211,7 @@ public class Main {
 
         while (true) {
             // Automatic reaping executed clean right before displaying prompt markers
-            reapCompletedJobs();
+            automaticPromptReap();
 
             System.out.print("$ ");
             System.out.flush();
@@ -281,10 +281,20 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
-                // Reap completed first to remove "Done" mutations or print active status changes
-                reapCompletedJobs();
-                
                 int totalJobs = jobsList.size();
+
+                // Step 1: Update status of any finished jobs to "Done" WITHOUT printing them yet
+                for (int i = 0; i < totalJobs; i++) {
+                    BackgroundJob job = jobsList.get(i);
+                    if (job.status.equals("Running") && !job.process.isAlive()) {
+                        job.status = "Done";
+                        if (job.command.endsWith(" &")) {
+                            job.command = job.command.substring(0, job.command.length() - 2);
+                        }
+                    }
+                }
+                
+                // Step 2: Print the ENTIRE unified list sequentially (Job 1, Job 2, Job 3...)
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     char marker = ' ';
@@ -296,6 +306,15 @@ public class Main {
 
                     String formattedStatus = String.format("%-24s", job.status);
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
+                }
+
+                // Step 3: Now clean up and remove the "Done" jobs so they won't show up next time
+                Iterator<BackgroundJob> iterator = jobsList.iterator();
+                while (iterator.hasNext()) {
+                    BackgroundJob job = iterator.next();
+                    if (job.status.equals("Done")) {
+                        iterator.remove();
+                    }
                 }
             }
 
