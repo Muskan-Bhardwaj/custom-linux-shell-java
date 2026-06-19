@@ -1,4 +1,11 @@
-import java.io.*;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -100,7 +107,7 @@ public class Main {
             } else {
                 String executable = findExecutable(cmd);
                 if (executable != null) {
-                    out.println(cmd + " is " + executable;
+                    out.println(cmd + " is " + executable);
                 } else {
                     out.println(cmd + ": not found");
                 }
@@ -232,8 +239,6 @@ public class Main {
                 boolean b1Builtin = isBuiltIn(parts1.get(0));
                 boolean b2Builtin = isBuiltIn(parts2.get(0));
 
-                // CRITICAL FIX: If both commands are external, leverage native OS pipelines.
-                // This eliminates JVM stream byte buffering issues for continuous streaming like 'tail -f'.
                 if (!b1Builtin && !b2Builtin) {
                     try {
                         ProcessBuilder pb1 = new ProcessBuilder(parts1);
@@ -272,7 +277,6 @@ public class Main {
                     continue;
                 }
 
-                // If at least one command is a shell built-in, execute with manual threaded piping + active flushes
                 try {
                     PipedOutputStream pipedOut = new PipedOutputStream();
                     PipedInputStream pipedIn = new PipedInputStream(pipedOut);
@@ -282,7 +286,7 @@ public class Main {
 
                     if (b1Builtin) {
                         t1 = new Thread(() -> {
-                            try (PrintStream out = new PrintStream(pipedOut, true)) { // Auto-flush enabled
+                            try (PrintStream out = new PrintStream(pipedOut, true)) {
                                 executeBuiltIn(parts1, System.in, out);
                             }
                         });
@@ -302,7 +306,7 @@ public class Main {
                                 int bytesRead;
                                 while ((bytesRead = procIn.read(buffer)) != -1) {
                                     pipeOut.write(buffer, 0, bytesRead);
-                                    pipeOut.flush(); // Instantly push streamed chunks down the pipeline
+                                    pipeOut.flush();
                                 }
                             } catch (IOException ignored) {}
                         });
