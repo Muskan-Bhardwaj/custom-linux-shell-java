@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +83,13 @@ public class Main {
                 inSingleQuotes = true;
             } else if (ch == '"') {
                 inDoubleQuotes = true;
+            } else if (ch == '1' && i + 2 < input.length() && input.substring(i, i + 3).equals("1>>")) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add("1>>");
+                i += 2;
             } else if (ch == '1' && i + 1 < input.length() && input.charAt(i + 1) == '>') {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
@@ -95,6 +103,13 @@ public class Main {
                     current.setLength(0);
                 }
                 tokens.add("2>");
+                i++;
+            } else if (ch == '>' && i + 1 < input.length() && input.charAt(i + 1) == '>') {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add(">>");
                 i++;
             } else if (ch == '>') {
                 if (current.length() > 0) {
@@ -136,6 +151,7 @@ public class Main {
 
             String redirectStdoutFile = null;
             String redirectStderrFile = null;
+            boolean appendStdout = false;
 
             // Extract redirection operators and their target files cleanly
             for (int i = 0; i < parts.size(); i++) {
@@ -143,6 +159,14 @@ public class Main {
                 if (token.equals(">") || token.equals("1>")) {
                     if (i + 1 < parts.size()) {
                         redirectStdoutFile = parts.get(i + 1);
+                        appendStdout = false;
+                        parts = new ArrayList<>(parts.subList(0, i));
+                    }
+                    break;
+                } else if (token.equals(">>") || token.equals("1>>")) {
+                    if (i + 1 < parts.size()) {
+                        redirectStdoutFile = parts.get(i + 1);
+                        appendStdout = true;
                         parts = new ArrayList<>(parts.subList(0, i));
                     }
                     break;
@@ -172,7 +196,9 @@ public class Main {
                 }
 
                 if (redirectStdoutFile != null) {
-                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new File(redirectStdoutFile))) {
+                    File f = new File(redirectStdoutFile);
+                    if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new FileWriter(f, appendStdout))) {
                         pw.println(output);
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -194,7 +220,9 @@ public class Main {
                 String output = currentDirectory.getAbsolutePath();
 
                 if (redirectStdoutFile != null) {
-                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new File(redirectStdoutFile))) {
+                    File f = new File(redirectStdoutFile);
+                    if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new FileWriter(f, appendStdout))) {
                         pw.println(output);
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -292,7 +320,9 @@ public class Main {
                 }
 
                 if (redirectStdoutFile != null) {
-                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new File(redirectStdoutFile))) {
+                    File f = new File(redirectStdoutFile);
+                    if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new FileWriter(f, appendStdout))) {
                         pw.println(output);
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -321,7 +351,12 @@ public class Main {
                         if (redirectStdoutFile != null) {
                             File f = new File(redirectStdoutFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                            pb.redirectOutput(f);
+                            
+                            if (appendStdout) {
+                                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(f));
+                            } else {
+                                pb.redirectOutput(f);
+                            }
                         } else {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
