@@ -39,7 +39,6 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char ch = input.charAt(i);
 
-            // Inside single quotes: everything literal except closing '
             if (inSingleQuotes) {
                 if (ch == '\'') {
                     inSingleQuotes = false;
@@ -49,7 +48,6 @@ public class Main {
                 continue;
             }
 
-            // Inside double quotes
             if (inDoubleQuotes) {
                 if (ch == '"') {
                     inDoubleQuotes = false;
@@ -74,7 +72,6 @@ public class Main {
                 continue;
             }
 
-            // Outside quotes
             if (ch == '\\') {
                 if (i + 1 < input.length()) {
                     current.append(input.charAt(i + 1));
@@ -210,7 +207,15 @@ public class Main {
                 if (executable != null) {
 
                     try {
-                        ProcessBuilder pb = new ProcessBuilder(parts);
+                        List<String> processArgs = new ArrayList<>();
+                        processArgs.add(executable);
+
+                        for (int i = 1; i < parts.size(); i++) {
+                            processArgs.add(parts.get(i));
+                        }
+
+                        ProcessBuilder pb =
+                                new ProcessBuilder(processArgs);
 
                         pb.directory(currentDirectory);
                         pb.inheritIO();
