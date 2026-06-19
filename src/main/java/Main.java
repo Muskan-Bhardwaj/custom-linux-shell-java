@@ -39,28 +39,57 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char ch = input.charAt(i);
 
-            if (!inSingleQuotes && !inDoubleQuotes && ch == '\\') {
+            // Inside single quotes: everything literal except closing '
+            if (inSingleQuotes) {
+                if (ch == '\'') {
+                    inSingleQuotes = false;
+                } else {
+                    current.append(ch);
+                }
+                continue;
+            }
+
+            // Inside double quotes
+            if (inDoubleQuotes) {
+                if (ch == '"') {
+                    inDoubleQuotes = false;
+                } else if (ch == '\\') {
+                    if (i + 1 < input.length()) {
+                        char next = input.charAt(i + 1);
+
+                        if (next == '"' || next == '\\') {
+                            current.append(next);
+                            i++;
+                        } else {
+                            current.append('\\');
+                            current.append(next);
+                            i++;
+                        }
+                    } else {
+                        current.append('\\');
+                    }
+                } else {
+                    current.append(ch);
+                }
+                continue;
+            }
+
+            // Outside quotes
+            if (ch == '\\') {
                 if (i + 1 < input.length()) {
                     current.append(input.charAt(i + 1));
                     i++;
                 }
-            }
-            else if (ch == '\'' && !inDoubleQuotes) {
-                inSingleQuotes = !inSingleQuotes;
-            }
-            else if (ch == '"' && !inSingleQuotes) {
-                inDoubleQuotes = !inDoubleQuotes;
-            }
-            else if (Character.isWhitespace(ch)
-                    && !inSingleQuotes
-                    && !inDoubleQuotes) {
-
+            } else if (ch == '\'') {
+                inSingleQuotes = true;
+            } else if (ch == '"') {
+                inDoubleQuotes = true;
+            } else if (Character.isWhitespace(ch)) {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
                     current.setLength(0);
                 }
-            }
-            else {
+            } else {
                 current.append(ch);
             }
         }
