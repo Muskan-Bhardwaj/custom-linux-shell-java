@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Scanner;
 
@@ -55,11 +56,25 @@ public class Main {
             else if (input.startsWith("cd ")) {
                 String path = input.substring(3);
 
-                File dir = new File(path);
+                File dir;
 
-                if (dir.exists() && dir.isDirectory()) {
-                    currentDirectory = dir;
+                if (path.startsWith("/")) {
+                    dir = new File(path);
                 } else {
+                    dir = new File(currentDirectory, path);
+                }
+
+                try {
+                    dir = dir.getCanonicalFile();
+
+                    if (dir.exists() && dir.isDirectory()) {
+                        currentDirectory = dir;
+                    } else {
+                        System.out.println(
+                            "cd: " + path + ": No such file or directory"
+                        );
+                    }
+                } catch (IOException e) {
                     System.out.println(
                         "cd: " + path + ": No such file or directory"
                     );
@@ -74,8 +89,11 @@ public class Main {
                         || cmd.equals("type")
                         || cmd.equals("pwd")
                         || cmd.equals("cd")) {
+
                     System.out.println(cmd + " is a shell builtin");
+
                 } else {
+
                     String executable = findExecutable(cmd);
 
                     if (executable != null) {
@@ -100,6 +118,7 @@ public class Main {
 
                         Process process = pb.start();
                         process.waitFor();
+
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
