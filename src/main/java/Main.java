@@ -2,6 +2,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Scanner;
 
@@ -234,21 +235,21 @@ public class Main {
 
             else if (command.equals("jobs")) {
                 int totalJobs = jobsList.size();
-                List<BackgroundJob> jobsToRemove = new ArrayList<>();
 
+                // Step 1: Scan and register all newly terminated jobs synchronously first
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
-                    
-                    // Asynchronously check if process lifecycle finished cleanly
                     if (job.status.equals("Running") && !job.process.isAlive()) {
                         job.status = "Done";
-                        // Done layout parameters require removing the trailing & token display
                         if (job.command.endsWith(" &")) {
                             job.command = job.command.substring(0, job.command.length() - 2);
                         }
-                        jobsToRemove.add(job);
                     }
+                }
 
+                // Step 2: Print out the current snapshot using layout calculation matrices
+                for (int i = 0; i < totalJobs; i++) {
+                    BackgroundJob job = jobsList.get(i);
                     char marker = ' ';
                     if (i == totalJobs - 1) {
                         marker = '+';
@@ -260,8 +261,14 @@ public class Main {
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
                 }
 
-                // Clean up entries marked Done from table registry to keep successive queries empty
-                jobsList.removeAll(jobsToRemove);
+                // Step 3: Purge completed "Done" tasks using safe element structural iterators
+                Iterator<BackgroundJob> iterator = jobsList.iterator();
+                while (iterator.hasNext()) {
+                    BackgroundJob job = iterator.next();
+                    if (job.status.equals("Done")) {
+                        iterator.remove();
+                    }
+                }
             }
 
             else if (command.equals("echo")) {
@@ -467,7 +474,6 @@ public class Main {
                             System.out.println("[" + jobCounter + "] " + pid);
                             
                             String cmdString = String.join(" ", parts) + " &";
-                            // Store current process reference in structure
                             jobsList.add(new BackgroundJob(jobCounter, pid, cmdString, "Running", process));
                             
                             jobCounter++;
