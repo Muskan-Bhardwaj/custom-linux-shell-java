@@ -26,8 +26,8 @@ public class Main {
             new File(System.getProperty("user.dir"));
             
     private static int jobCounter = 1;
-    // Track the current background job for this stage
-    private static BackgroundJob activeJob = null;
+    // Track all registered active background jobs dynamically
+    private static List<BackgroundJob> jobsList = new ArrayList<>();
 
     private static String findExecutable(String cmd) {
         String pathEnv = System.getenv("PATH");
@@ -232,10 +232,19 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
-                // Display the stored active job matching the strict padding format specifications
-                if (activeJob != null) {
-                    String formattedStatus = String.format("%-24s", activeJob.status);
-                    System.out.println("[" + activeJob.id + "]+  " + formattedStatus + activeJob.command);
+                int totalJobs = jobsList.size();
+                for (int i = 0; i < totalJobs; i++) {
+                    BackgroundJob job = jobsList.get(i);
+                    char marker = ' '; // Default marker for older background jobs
+                    
+                    if (i == totalJobs - 1) {
+                        marker = '+'; // Most recent background job
+                    } else if (i == totalJobs - 2) {
+                        marker = '-'; // Second most recent background job
+                    }
+
+                    String formattedStatus = String.format("%-24s", job.status);
+                    System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
                 }
             }
 
@@ -441,9 +450,9 @@ public class Main {
                             long pid = process.pid();
                             System.out.println("[" + jobCounter + "] " + pid);
                             
-                            // Reconstruction of the original command string execution context
                             String cmdString = String.join(" ", parts) + " &";
-                            activeJob = new BackgroundJob(jobCounter, pid, cmdString, "Running");
+                            // Add newly initiated background tasks sequentially to list
+                            jobsList.add(new BackgroundJob(jobCounter, pid, cmdString, "Running"));
                             
                             jobCounter++;
                         } else {
