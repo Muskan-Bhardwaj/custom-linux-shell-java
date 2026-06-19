@@ -33,10 +33,12 @@ public class Main {
     private static File currentDirectory = new File(System.getProperty("user.dir"));
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
+    // Shared reaping engine used automatically BEFORE each prompt
     private static void automaticPromptReap() {
         int totalJobs = jobsList.size();
         if (totalJobs == 0) return;
 
+        // Step 1: Scan and register all newly terminated jobs
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = jobsList.get(i);
             if (job.status.equals("Running") && !job.process.isAlive()) {
@@ -47,6 +49,7 @@ public class Main {
             }
         }
 
+        // Step 2: Print ONLY the completed "Done" tasks right before the prompt
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = jobsList.get(i);
             if (job.status.equals("Done")) {
@@ -59,6 +62,7 @@ public class Main {
             }
         }
 
+        // Step 3: Purge those printed "Done" tasks from the tracking list
         Iterator<BackgroundJob> iterator = jobsList.iterator();
         while (iterator.hasNext()) {
             BackgroundJob job = iterator.next();
@@ -213,9 +217,15 @@ public class Main {
 
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
+        boolean skipAutomaticReap = false;
 
         while (true) {
-            automaticPromptReap();
+            // Only execute background reaping if the previous command wasn't "jobs"
+            if (!skipAutomaticReap) {
+                automaticPromptReap();
+            }
+            skipAutomaticReap = false;
+
             System.out.print("$ ");
             System.out.flush();
 
@@ -238,6 +248,10 @@ public class Main {
 
                 boolean b1Builtin = isBuiltIn(parts1.get(0));
                 boolean b2Builtin = isBuiltIn(parts2.get(0));
+
+                if (parts1.get(0).equals("jobs") || parts2.get(0).equals("jobs")) {
+                    skipAutomaticReap = true;
+                }
 
                 if (!b1Builtin && !b2Builtin) {
                     try {
@@ -415,6 +429,41 @@ public class Main {
             if (command.equals("exit")) {
                 break;
             } 
+            else if (command.equals("jobs")) {
+                skipAutomaticReap = true; // Block the standard prompt reaper next loop sequence
+                int totalJobs = jobsList.size();
+
+                // Step 1: Inline status update cleanly
+                for (int i = 0; i < totalJobs; i++) {
+                    BackgroundJob job = jobsList.get(i);
+                    if (job.status.equals("Running") && !job.process.isAlive()) {
+                        job.status = "Done";
+                        if (job.command.endsWith(" &")) {
+                            job.command = job.command.substring(0, job.command.length() - 2);
+                        }
+                    }
+                }
+                
+                // Step 2: Print integrated entries sequentially 
+                for (int i = 0; i < totalJobs; i++) {
+                    BackgroundJob job = jobsList.get(i);
+                    char marker = ' ';
+                    if (i == totalJobs - 1) marker = '+';
+                    else if (i == totalJobs - 2) marker = '-';
+
+                    String formattedStatus = String.format("%-24s", job.status);
+                    System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
+                }
+
+                // Step 3: Purge processed items
+                Iterator<BackgroundJob> iterator = jobsList.iterator();
+                while (iterator.hasNext()) {
+                    BackgroundJob job = iterator.next();
+                    if (job.status.equals("Done")) {
+                        iterator.remove();
+                    }
+                }
+            }
             else if (isBuiltIn(command)) {
                 PrintStream outStream = System.out;
                 if (redirectStdoutFile != null) {
