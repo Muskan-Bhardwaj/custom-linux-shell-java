@@ -205,6 +205,11 @@ public class Main {
                 break;
             }
 
+            else if (command.equals("jobs")) {
+                // For this stage, jobs is a builtin with an empty implementation.
+                // It produces no output and simply returns to the prompt loop.
+            }
+
             else if (command.equals("echo")) {
                 String output = "";
                 if (parts.size() > 1) {
@@ -330,7 +335,8 @@ public class Main {
                         || cmd.equals("exit")
                         || cmd.equals("type")
                         || cmd.equals("pwd")
-                        || cmd.equals("cd")) {
+                        || cmd.equals("cd")
+                        || cmd.equals("jobs")) {
                     output = cmd + " is a shell builtin";
                 } else {
                     String executable = findExecutable(cmd);
