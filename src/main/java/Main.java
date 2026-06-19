@@ -1,7 +1,7 @@
 import java.util.Scanner;
 
 public class Main {
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
@@ -14,7 +14,13 @@ public class Main {
 
             String command = sc.nextLine();
 
+            if (command.equals("exit")) {
+                break;
+            }
+
             System.out.println(command + ": command not found");
         }
+
+        sc.close();
     }
 }
