@@ -1,9 +1,11 @@
 import java.io.File;
-import java.io.IOException;
 import java.util.Arrays;
 import java.util.Scanner;
 
 public class Main {
+
+    private static File currentDirectory =
+            new File(System.getProperty("user.dir"));
 
     private static String findExecutable(String cmd) {
         String pathEnv = System.getenv("PATH");
@@ -47,7 +49,21 @@ public class Main {
             }
 
             else if (input.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDirectory.getAbsolutePath());
+            }
+
+            else if (input.startsWith("cd ")) {
+                String path = input.substring(3);
+
+                File dir = new File(path);
+
+                if (dir.exists() && dir.isDirectory()) {
+                    currentDirectory = dir;
+                } else {
+                    System.out.println(
+                        "cd: " + path + ": No such file or directory"
+                    );
+                }
             }
 
             else if (input.startsWith("type ")) {
@@ -56,7 +72,8 @@ public class Main {
                 if (cmd.equals("echo")
                         || cmd.equals("exit")
                         || cmd.equals("type")
-                        || cmd.equals("pwd")) {
+                        || cmd.equals("pwd")
+                        || cmd.equals("cd")) {
                     System.out.println(cmd + " is a shell builtin");
                 } else {
                     String executable = findExecutable(cmd);
@@ -75,12 +92,15 @@ public class Main {
 
                 if (executable != null) {
                     try {
-                        ProcessBuilder pb = new ProcessBuilder(Arrays.asList(parts));
+                        ProcessBuilder pb =
+                                new ProcessBuilder(Arrays.asList(parts));
+
+                        pb.directory(currentDirectory);
                         pb.inheritIO();
 
                         Process process = pb.start();
                         process.waitFor();
-                    } catch (IOException | InterruptedException e) {
+                    } catch (Exception e) {
                         e.printStackTrace();
                     }
                 } else {
