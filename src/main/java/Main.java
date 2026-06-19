@@ -28,10 +28,9 @@ public class Main {
     private static File currentDirectory =
             new File(System.getProperty("user.dir"));
             
-    private static int jobCounter = 1;
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
-    // Reaping engine used automatically BEFORE each prompt
+    // Shared reaping engine used automatically BEFORE each prompt
     private static void automaticPromptReap() {
         int totalJobs = jobsList.size();
         if (totalJobs == 0) {
@@ -210,7 +209,7 @@ public class Main {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
-            // Automatic reaping executed clean right before displaying prompt markers
+            // Automatic reaping executed right before displaying prompt markers
             automaticPromptReap();
 
             System.out.print("$ ");
@@ -281,9 +280,8 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
+                // Update status of any finished jobs to "Done" WITHOUT printing them yet
                 int totalJobs = jobsList.size();
-
-                // Step 1: Update status of any finished jobs to "Done" WITHOUT printing them yet
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     if (job.status.equals("Running") && !job.process.isAlive()) {
@@ -294,7 +292,7 @@ public class Main {
                     }
                 }
                 
-                // Step 2: Print the ENTIRE unified list sequentially (Job 1, Job 2, Job 3...)
+                // Print the ENTIRE unified list sequentially
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     char marker = ' ';
@@ -308,7 +306,7 @@ public class Main {
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
                 }
 
-                // Step 3: Now clean up and remove the "Done" jobs so they won't show up next time
+                // Clean up and remove the "Done" jobs so they won't show up next time
                 Iterator<BackgroundJob> iterator = jobsList.iterator();
                 while (iterator.hasNext()) {
                     BackgroundJob job = iterator.next();
@@ -518,12 +516,23 @@ public class Main {
                         
                         if (isBackground) {
                             long pid = process.pid();
-                            System.out.println("[" + jobCounter + "] " + pid);
+                            
+                            // CALCULATE RECYCLED JOB NUMBER:
+                            int assignedJobId = 1; 
+                            if (!jobsList.isEmpty()) {
+                                int maxId = 0;
+                                for (BackgroundJob activeJob : jobsList) {
+                                    if (activeJob.id > maxId) {
+                                        maxId = activeJob.id;
+                                    }
+                                }
+                                assignedJobId = maxId + 1;
+                            }
+                            
+                            System.out.println("[" + assignedJobId + "] " + pid);
                             
                             String cmdString = String.join(" ", parts) + " &";
-                            jobsList.add(new BackgroundJob(jobCounter, pid, cmdString, "Running", process));
-                            
-                            jobCounter++;
+                            jobsList.add(new BackgroundJob(assignedJobId, pid, cmdString, "Running", process));
                         } else {
                             process.waitFor();
                         }
