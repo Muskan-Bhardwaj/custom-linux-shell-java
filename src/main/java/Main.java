@@ -216,8 +216,7 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
-                // For this stage, jobs is a builtin with an empty implementation.
-                // It produces no output and simply returns to the prompt loop.
+                // Background tracking configuration (empty implementation context)
             }
 
             else if (command.equals("echo")) {
@@ -388,6 +387,7 @@ public class Main {
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.directory(currentDirectory);
                         
+                        // Handle native standard output assignments
                         if (redirectStdoutFile != null) {
                             File f = new File(redirectStdoutFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
@@ -401,6 +401,7 @@ public class Main {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
 
+                        // Handle native standard error assignments
                         if (redirectStderrFile != null) {
                             File f = new File(redirectStderrFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
@@ -414,17 +415,17 @@ public class Main {
                             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                         }
 
+                        // Redirect process input stream to terminal safely
                         pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
                         Process process = pb.start();
                         
                         if (isBackground) {
-                            // Fetch PID natively and display job assignment format without waiting
                             long pid = process.pid();
                             System.out.println("[" + jobCounter + "] " + pid);
                             jobCounter++;
                         } else {
-                            // Foreground process waits for completion
+                            // Foreground blocks shell loop execution flow
                             process.waitFor();
                         }
 
