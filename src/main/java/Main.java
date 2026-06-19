@@ -31,6 +31,50 @@ public class Main {
     private static int jobCounter = 1;
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
+    // Shared reaping engine used before prompts and inside the jobs builtin
+    private static void reapCompletedJobs() {
+        int totalJobs = jobsList.size();
+        if (totalJobs == 0) {
+            return;
+        }
+
+        // Step 1: Scan and register all newly terminated jobs synchronously first
+        for (int i = 0; i < totalJobs; i++) {
+            BackgroundJob job = jobsList.get(i);
+            if (job.status.equals("Running") && !job.process.isAlive()) {
+                job.status = "Done";
+                if (job.command.endsWith(" &")) {
+                    job.command = job.command.substring(0, job.command.length() - 2);
+                }
+            }
+        }
+
+        // Step 2: Print out completed "Done" tasks using correct layout calculations
+        for (int i = 0; i < totalJobs; i++) {
+            BackgroundJob job = jobsList.get(i);
+            if (job.status.equals("Done")) {
+                char marker = ' ';
+                if (i == totalJobs - 1) {
+                    marker = '+';
+                } else if (i == totalJobs - 2) {
+                    marker = '-';
+                }
+
+                String formattedStatus = String.format("%-24s", job.status);
+                System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
+            }
+        }
+
+        // Step 3: Purge reaped "Done" tasks from table registry so they only print once
+        Iterator<BackgroundJob> iterator = jobsList.iterator();
+        while (iterator.hasNext()) {
+            BackgroundJob job = iterator.next();
+            if (job.status.equals("Done")) {
+                iterator.remove();
+            }
+        }
+    }
+
     private static String findExecutable(String cmd) {
         String pathEnv = System.getenv("PATH");
 
@@ -166,6 +210,9 @@ public class Main {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
+            // Automatic reaping executed clean right before displaying prompt markers
+            reapCompletedJobs();
+
             System.out.print("$ ");
             System.out.flush();
 
@@ -234,20 +281,10 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
+                // Reap completed first to remove "Done" mutations or print active status changes
+                reapCompletedJobs();
+                
                 int totalJobs = jobsList.size();
-
-                // Step 1: Scan and register all newly terminated jobs synchronously first
-                for (int i = 0; i < totalJobs; i++) {
-                    BackgroundJob job = jobsList.get(i);
-                    if (job.status.equals("Running") && !job.process.isAlive()) {
-                        job.status = "Done";
-                        if (job.command.endsWith(" &")) {
-                            job.command = job.command.substring(0, job.command.length() - 2);
-                        }
-                    }
-                }
-
-                // Step 2: Print out the current snapshot using layout calculation matrices
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     char marker = ' ';
@@ -259,15 +296,6 @@ public class Main {
 
                     String formattedStatus = String.format("%-24s", job.status);
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
-                }
-
-                // Step 3: Purge completed "Done" tasks using safe element structural iterators
-                Iterator<BackgroundJob> iterator = jobsList.iterator();
-                while (iterator.hasNext()) {
-                    BackgroundJob job = iterator.next();
-                    if (job.status.equals("Done")) {
-                        iterator.remove();
-                    }
                 }
             }
 
@@ -500,7 +528,5 @@ public class Main {
                 }
             }
         }
-
-        sc.close();
     }
 }
