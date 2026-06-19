@@ -1,11 +1,4 @@
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
-import java.io.PrintStream;
+import java.io.*;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -13,7 +6,6 @@ import java.util.Scanner;
 
 public class Main {
 
-    // Helper class to store background job metadata
     private static class BackgroundJob {
         int id;
         long pid;
@@ -33,12 +25,10 @@ public class Main {
     private static File currentDirectory = new File(System.getProperty("user.dir"));
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
-    // Shared reaping engine used automatically BEFORE each prompt
     private static void automaticPromptReap() {
         int totalJobs = jobsList.size();
         if (totalJobs == 0) return;
 
-        // Step 1: Scan and register all newly terminated jobs
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = jobsList.get(i);
             if (job.status.equals("Running") && !job.process.isAlive()) {
@@ -49,7 +39,6 @@ public class Main {
             }
         }
 
-        // Step 2: Print ONLY the completed "Done" tasks right before the prompt
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = jobsList.get(i);
             if (job.status.equals("Done")) {
@@ -62,7 +51,6 @@ public class Main {
             }
         }
 
-        // Step 3: Purge those printed "Done" tasks from the tracking list
         Iterator<BackgroundJob> iterator = jobsList.iterator();
         while (iterator.hasNext()) {
             BackgroundJob job = iterator.next();
@@ -238,38 +226,54 @@ public class Main {
                 parts.remove(parts.size() - 1);
             }
 
-            int pipeIndex = parts.indexOf("|");
-
-            if (pipeIndex != -1) {
-                List<String> parts1 = new ArrayList<>(parts.subList(0, pipeIndex));
-                List<String> parts2 = new ArrayList<>(parts.subList(pipeIndex + 1, parts.size()));
-                if (parts1.isEmpty() || parts2.isEmpty()) continue;
-
-                boolean b1Builtin = isBuiltIn(parts1.get(0));
-                boolean b2Builtin = isBuiltIn(parts2.get(0));
-
-                if (parts1.get(0).equals("jobs") || parts2.get(0).equals("jobs")) {
-                    skipAutomaticReap = true;
+            if (parts.contains("|")) {
+                List<List<String>> pipelineStages = new ArrayList<>();
+                List<String> currentStage = new ArrayList<>();
+                
+                for (String token : parts) {
+                    if (token.equals("|")) {
+                        if (!currentStage.isEmpty()) {
+                            pipelineStages.add(currentStage);
+                            currentStage = new ArrayList<>();
+                        }
+                    } else {
+                        currentStage.add(token);
+                    }
+                }
+                if (!currentStage.isEmpty()) {
+                    pipelineStages.add(currentStage);
                 }
 
-                if (!b1Builtin && !b2Builtin) {
-                    try {
-                        ProcessBuilder pb1 = new ProcessBuilder(parts1);
-                        ProcessBuilder pb2 = new ProcessBuilder(parts2);
-                        pb1.directory(currentDirectory);
-                        pb2.directory(currentDirectory);
+                boolean containsBuiltIn = false;
+                for (List<String> stage : pipelineStages) {
+                    if (!stage.isEmpty() && isBuiltIn(stage.get(0))) {
+                        containsBuiltIn = true;
+                        if (stage.get(0).equals("jobs")) {
+                            skipAutomaticReap = true;
+                        }
+                    }
+                }
 
-                        pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
-                        pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
-                        pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                        pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+                try {
+                    // Optimized Track: Purely external commands use native ProcessBuilder pipelines
+                    if (!containsBuiltIn) {
+                        List<ProcessBuilder> builders = new ArrayList<>();
+                        for (List<String> stage : pipelineStages) {
+                            ProcessBuilder pb = new ProcessBuilder(stage);
+                            pb.directory(currentDirectory);
+                            builders.add(pb);
+                        }
+                        
+                        builders.get(0).redirectInput(ProcessBuilder.Redirect.INHERIT);
+                        builders.get(builders.size() - 1).redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        for (ProcessBuilder pb : builders) {
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        }
 
-                        List<Process> processes = ProcessBuilder.startPipeline(List.of(pb1, pb2));
+                        List<Process> processes = ProcessBuilder.startPipeline(builders);
 
                         if (!isBackground) {
-                            for (Process p : processes) {
-                                p.waitFor();
-                            }
+                            for (Process p : processes) p.waitFor();
                         } else {
                             Process finalProcess = processes.get(processes.size() - 1);
                             int assignedJobId = 1;
@@ -284,86 +288,99 @@ public class Main {
                             String cmdString = String.join(" ", parts) + " &";
                             jobsList.add(new BackgroundJob(assignedJobId, finalProcess.pid(), cmdString, "Running", finalProcess));
                         }
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
-                    continue;
-                }
-
-                try {
-                    PipedOutputStream pipedOut = new PipedOutputStream();
-                    PipedInputStream pipedIn = new PipedInputStream(pipedOut);
-
-                    Thread t1;
-                    Process p1 = null;
-
-                    if (b1Builtin) {
-                        t1 = new Thread(() -> {
-                            try (PrintStream out = new PrintStream(pipedOut, true)) {
-                                executeBuiltIn(parts1, System.in, out);
-                            }
-                        });
-                        t1.start();
-                    } else {
-                        ProcessBuilder pb1 = new ProcessBuilder(parts1);
-                        pb1.directory(currentDirectory);
-                        pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
-                        pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
-                        
-                        p1 = pb1.start();
-                        Process finalP1 = p1;
-                        t1 = new Thread(() -> {
-                            try (InputStream procIn = finalP1.getInputStream();
-                                 OutputStream pipeOut = pipedOut) {
-                                byte[] buffer = new byte[1024];
-                                int bytesRead;
-                                while ((bytesRead = procIn.read(buffer)) != -1) {
-                                    pipeOut.write(buffer, 0, bytesRead);
-                                    pipeOut.flush();
-                                }
-                            } catch (IOException ignored) {}
-                        });
-                        t1.start();
+                        continue;
                     }
 
-                    if (b2Builtin) {
-                        Thread t2 = new Thread(() -> {
-                            executeBuiltIn(parts2, pipedIn, System.out);
-                            try { pipedIn.close(); } catch (IOException ignored) {}
-                        });
-                        t2.start();
+                    // Mixed Track: Threaded streaming allocation for built-ins
+                    List<Thread> pipelineThreads = new ArrayList<>();
+                    List<Process> externalProcesses = new ArrayList<>();
+                    InputStream currentIn = System.in;
+                    int totalStages = pipelineStages.size();
 
-                        if (!isBackground) {
-                            t1.join();
-                            t2.join();
-                            if (p1 != null) p1.waitFor();
-                        }
-                    } else {
-                        ProcessBuilder pb2 = new ProcessBuilder(parts2);
-                        pb2.directory(currentDirectory);
-                        pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                        pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    for (int i = 0; i < totalStages; i++) {
+                        List<String> stageArgs = pipelineStages.get(i);
+                        boolean isLastStage = (i == totalStages - 1);
 
-                        Process p2 = pb2.start();
-                        Thread t2 = new Thread(() -> {
-                            try (InputStream pipeIn = pipedIn;
-                                 OutputStream procOut = p2.getOutputStream()) {
-                                byte[] buffer = new byte[1024];
-                                int bytesRead;
-                                while ((bytesRead = pipeIn.read(buffer)) != -1) {
-                                    procOut.write(buffer, 0, bytesRead);
-                                    procOut.flush();
-                                }
-                            } catch (IOException ignored) {}
-                        });
-                        t2.start();
+                        final InputStream stageIn = currentIn;
+                        final OutputStream stageOut;
 
-                        if (!isBackground) {
-                            t1.join();
-                            t2.join();
-                            if (p1 != null) p1.waitFor();
-                            p2.waitFor();
+                        if (!isLastStage) {
+                            PipedOutputStream pipedOut = new PipedOutputStream();
+                            PipedInputStream nextInPipe = new PipedInputStream(pipedOut);
+                            stageOut = pipedOut;
+                            currentIn = nextInPipe;
                         } else {
+                            stageOut = System.out;
+                        }
+
+                        Thread stageThread;
+                        if (isBuiltIn(stageArgs.get(0))) {
+                            stageThread = new Thread(() -> {
+                                try (PrintStream ps = new PrintStream(stageOut, true)) {
+                                    executeBuiltIn(stageArgs, stageIn, ps);
+                                } finally {
+                                    if (!isLastStage) {
+                                        try { stageOut.close(); } catch (IOException ignored) {}
+                                    }
+                                }
+                            });
+                        } else {
+                            ProcessBuilder pb = new ProcessBuilder(stageArgs);
+                            pb.directory(currentDirectory);
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                            Process process = pb.start();
+                            externalProcesses.add(process);
+
+                            final int currentStageIndex = i;
+                            stageThread = new Thread(() -> {
+                                try {
+                                    if (currentStageIndex > 0) {
+                                        try (InputStream inSrc = stageIn;
+                                             OutputStream procOut = process.getOutputStream()) {
+                                            byte[] buffer = new byte[1024];
+                                            int read;
+                                            while ((read = inSrc.read(buffer)) != -1) {
+                                                procOut.write(buffer, 0, read);
+                                                procOut.flush();
+                                            }
+                                        }
+                                    }
+                                    if (!isLastStage) {
+                                        try (InputStream procIn = process.getInputStream();
+                                             OutputStream outDest = stageOut) {
+                                            byte[] buffer = new byte[1024];
+                                            int read;
+                                            while ((read = procIn.read(buffer)) != -1) {
+                                                outDest.write(buffer, 0, read);
+                                                outDest.flush();
+                                            }
+                                        }
+                                    } else {
+                                        try (InputStream procIn = process.getInputStream();
+                                             OutputStream outDest = System.out) {
+                                            procIn.transferTo(outDest);
+                                        }
+                                    }
+                                } catch (IOException ignored) {
+                                } finally {
+                                    if (!isLastStage) {
+                                        try { stageOut.close(); } catch (IOException ignored) {}
+                                    }
+                                }
+                            });
+                        }
+
+                        stageThread.start();
+                        pipelineThreads.add(stageThread);
+                    }
+
+                    if (!isBackground) {
+                        for (Thread t : pipelineThreads) t.join();
+                        for (Process p : externalProcesses) p.waitFor();
+                    } else {
+                        if (!externalProcesses.isEmpty()) {
+                            Process targetProcess = externalProcesses.get(externalProcesses.size() - 1);
                             int assignedJobId = 1;
                             if (!jobsList.isEmpty()) {
                                 int maxId = 0;
@@ -372,9 +389,9 @@ public class Main {
                                 }
                                 assignedJobId = maxId + 1;
                             }
-                            System.out.println("[" + assignedJobId + "] " + p2.pid());
+                            System.out.println("[" + assignedJobId + "] " + targetProcess.pid());
                             String cmdString = String.join(" ", parts) + " &";
-                            jobsList.add(new BackgroundJob(assignedJobId, p2.pid(), cmdString, "Running", p2));
+                            jobsList.add(new BackgroundJob(assignedJobId, targetProcess.pid(), cmdString, "Running", targetProcess));
                         }
                     }
                 } catch (Exception e) {
@@ -470,7 +487,6 @@ public class Main {
                     } catch (Exception e) { e.printStackTrace(); }
                 }
 
-                // FIX: Ensure un-triggered stderr redirection files for built-ins are cleanly created empty
                 if (redirectStderrFile != null) {
                     try {
                         File f = new File(redirectStderrFile);
