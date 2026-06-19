@@ -72,6 +72,7 @@ public class Main {
                 continue;
             }
 
+            // Handle backslash escape outside quotes
             if (ch == '\\') {
                 if (i + 1 < input.length()) {
                     current.append(input.charAt(i + 1));
@@ -81,6 +82,19 @@ public class Main {
                 inSingleQuotes = true;
             } else if (ch == '"') {
                 inDoubleQuotes = true;
+            } else if (ch == '1' && i + 1 < input.length() && input.charAt(i + 1) == '>') {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add("1>");
+                i++;
+            } else if (ch == '>') {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add(">");
             } else if (Character.isWhitespace(ch)) {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
@@ -113,6 +127,20 @@ public class Main {
 
             List<String> parts = parseCommand(input);
 
+            String redirectFile = null;
+
+            // Extract redirection operators and the target file
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+                    if (i + 1 < parts.size()) {
+                        redirectFile = parts.get(i + 1);
+                        // Truncate parts list to remove redirection tokens from command arguments
+                        parts = new ArrayList<>(parts.subList(0, i));
+                    }
+                    break;
+                }
+            }
+
             if (parts.isEmpty()) {
                 continue;
             }
@@ -124,27 +152,42 @@ public class Main {
             }
 
             else if (command.equals("echo")) {
+                String output = "";
                 if (parts.size() > 1) {
-                    System.out.println(
-                            String.join(" ", parts.subList(1, parts.size()))
-                    );
+                    output = String.join(" ", parts.subList(1, parts.size()));
+                }
+
+                if (redirectFile != null) {
+                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new File(redirectFile))) {
+                        pw.println(output);
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
                 } else {
-                    System.out.println();
+                    System.out.println(output);
                 }
             }
 
             else if (command.equals("pwd")) {
-                System.out.println(currentDirectory.getAbsolutePath());
+                String output = currentDirectory.getAbsolutePath();
+
+                if (redirectFile != null) {
+                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new File(redirectFile))) {
+                        pw.println(output);
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                } else {
+                    System.out.println(output);
+                }
             }
 
             else if (command.equals("cd")) {
-
                 if (parts.size() < 2) {
                     continue;
                 }
 
                 String path = parts.get(1);
-
                 File dir;
 
                 if (path.equals("~")) {
@@ -161,19 +204,14 @@ public class Main {
                     if (dir.exists() && dir.isDirectory()) {
                         currentDirectory = dir;
                     } else {
-                        System.out.println(
-                                "cd: " + path + ": No such file or directory"
-                        );
+                        System.out.println("cd: " + path + ": No such file or directory");
                     }
                 } catch (IOException e) {
-                    System.out.println(
-                            "cd: " + path + ": No such file or directory"
-                    );
+                    System.out.println("cd: " + path + ": No such file or directory");
                 }
             }
 
             else if (command.equals("type")) {
-
                 if (parts.size() < 2) {
                     continue;
                 }
@@ -187,9 +225,7 @@ public class Main {
                         || cmd.equals("cd")) {
 
                     System.out.println(cmd + " is a shell builtin");
-
                 } else {
-
                     String executable = findExecutable(cmd);
 
                     if (executable != null) {
@@ -201,18 +237,23 @@ public class Main {
             }
 
             else {
-
                 String executable = findExecutable(command);
 
                 if (executable != null) {
-
                     try {
-
-                        ProcessBuilder pb =
-                                new ProcessBuilder(parts);
-
+                        ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.directory(currentDirectory);
-                        pb.inheritIO();
+                        
+                        if (redirectFile != null) {
+                            // Redirect standard output to the specified file
+                            pb.redirectOutput(new File(redirectFile));
+                            // Redirect error output to the terminal directly
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            // Redirect process input to terminal
+                            pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                        } else {
+                            pb.inheritIO();
+                        }
 
                         Process process = pb.start();
                         process.waitFor();
@@ -220,7 +261,6 @@ public class Main {
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
-
                 } else {
                     System.out.println(command + ": command not found");
                 }
