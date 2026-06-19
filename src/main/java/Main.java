@@ -13,12 +13,14 @@ public class Main {
         long pid;
         String command;
         String status;
+        Process process; // Reference to the native process for live monitoring
 
-        BackgroundJob(int id, long pid, String command, String status) {
+        BackgroundJob(int id, long pid, String command, String status, Process process) {
             this.id = id;
             this.pid = pid;
             this.command = command;
             this.status = status;
+            this.process = process;
         }
     }
 
@@ -26,7 +28,6 @@ public class Main {
             new File(System.getProperty("user.dir"));
             
     private static int jobCounter = 1;
-    // Track all registered active background jobs dynamically
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
     private static String findExecutable(String cmd) {
@@ -233,19 +234,34 @@ public class Main {
 
             else if (command.equals("jobs")) {
                 int totalJobs = jobsList.size();
+                List<BackgroundJob> jobsToRemove = new ArrayList<>();
+
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
-                    char marker = ' '; // Default marker for older background jobs
                     
+                    // Asynchronously check if process lifecycle finished cleanly
+                    if (job.status.equals("Running") && !job.process.isAlive()) {
+                        job.status = "Done";
+                        // Done layout parameters require removing the trailing & token display
+                        if (job.command.endsWith(" &")) {
+                            job.command = job.command.substring(0, job.command.length() - 2);
+                        }
+                        jobsToRemove.add(job);
+                    }
+
+                    char marker = ' ';
                     if (i == totalJobs - 1) {
-                        marker = '+'; // Most recent background job
+                        marker = '+';
                     } else if (i == totalJobs - 2) {
-                        marker = '-'; // Second most recent background job
+                        marker = '-';
                     }
 
                     String formattedStatus = String.format("%-24s", job.status);
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
                 }
+
+                // Clean up entries marked Done from table registry to keep successive queries empty
+                jobsList.removeAll(jobsToRemove);
             }
 
             else if (command.equals("echo")) {
@@ -451,8 +467,8 @@ public class Main {
                             System.out.println("[" + jobCounter + "] " + pid);
                             
                             String cmdString = String.join(" ", parts) + " &";
-                            // Add newly initiated background tasks sequentially to list
-                            jobsList.add(new BackgroundJob(jobCounter, pid, cmdString, "Running"));
+                            // Store current process reference in structure
+                            jobsList.add(new BackgroundJob(jobCounter, pid, cmdString, "Running", process));
                             
                             jobCounter++;
                         } else {
