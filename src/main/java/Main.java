@@ -207,15 +207,9 @@ public class Main {
                 if (executable != null) {
 
                     try {
-                        List<String> processArgs = new ArrayList<>();
-                        processArgs.add(executable);
-
-                        for (int i = 1; i < parts.size(); i++) {
-                            processArgs.add(parts.get(i));
-                        }
 
                         ProcessBuilder pb =
-                                new ProcessBuilder(processArgs);
+                                new ProcessBuilder(parts);
 
                         pb.directory(currentDirectory);
                         pb.inheritIO();
