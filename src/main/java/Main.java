@@ -188,6 +188,12 @@ public class Main {
                     current.setLength(0);
                 }
                 tokens.add(">");
+            } else if (ch == '|') {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add("|");
             } else if (Character.isWhitespace(ch)) {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
@@ -228,6 +234,70 @@ public class Main {
             if (!parts.isEmpty() && parts.get(parts.size() - 1).equals("&")) {
                 isBackground = true;
                 parts.remove(parts.size() - 1);
+            }
+
+            // Check if this is a pipeline command structure
+            int pipeIndex = -1;
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).equals("|")) {
+                    pipeIndex = i;
+                    break;
+                }
+            }
+
+            if (pipeIndex != -1) {
+                // Pipeline branch logic execution setup
+                List<String> parts1 = new ArrayList<>(parts.subList(0, pipeIndex));
+                List<String> parts2 = new ArrayList<>(parts.subList(pipeIndex + 1, parts.size()));
+
+                if (parts1.isEmpty() || parts2.isEmpty()) {
+                    continue;
+                }
+
+                try {
+                    ProcessBuilder pb1 = new ProcessBuilder(parts1);
+                    ProcessBuilder pb2 = new ProcessBuilder(parts2);
+
+                    pb1.directory(currentDirectory);
+                    pb2.directory(currentDirectory);
+
+                    // Hook outer edges to normal process streams
+                    pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                    pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                    List<ProcessBuilder> builders = List.of(pb1, pb2);
+                    List<Process> processes = ProcessBuilder.startPipeline(builders);
+
+                    if (isBackground) {
+                        Process finalProcess = processes.get(processes.size() - 1);
+                        long pid = finalProcess.pid();
+
+                        int assignedJobId = 1;
+                        if (!jobsList.isEmpty()) {
+                            int maxId = 0;
+                            for (BackgroundJob activeJob : jobsList) {
+                                if (activeJob.id > maxId) {
+                                    maxId = activeJob.id;
+                                }
+                            }
+                            assignedJobId = maxId + 1;
+                        }
+
+                        System.out.println("[" + assignedJobId + "] " + pid);
+                        String cmdString = String.join(" ", parts) + " &";
+                        jobsList.add(new BackgroundJob(assignedJobId, pid, cmdString, "Running", finalProcess));
+                    } else {
+                        // Foreground blocks loop sequence waiting on pipeline endpoint
+                        for (Process p : processes) {
+                            p.waitFor();
+                        }
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+                continue;
             }
 
             String redirectStdoutFile = null;
@@ -280,7 +350,6 @@ public class Main {
             }
 
             else if (command.equals("jobs")) {
-                // Update status of any finished jobs to "Done" WITHOUT printing them yet
                 int totalJobs = jobsList.size();
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
@@ -292,7 +361,6 @@ public class Main {
                     }
                 }
                 
-                // Print the ENTIRE unified list sequentially
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     char marker = ' ';
@@ -306,7 +374,6 @@ public class Main {
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
                 }
 
-                // Clean up and remove the "Done" jobs so they won't show up next time
                 Iterator<BackgroundJob> iterator = jobsList.iterator();
                 while (iterator.hasNext()) {
                     BackgroundJob job = iterator.next();
@@ -517,7 +584,6 @@ public class Main {
                         if (isBackground) {
                             long pid = process.pid();
                             
-                            // CALCULATE RECYCLED JOB NUMBER:
                             int assignedJobId = 1; 
                             if (!jobsList.isEmpty()) {
                                 int maxId = 0;
