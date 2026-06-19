@@ -97,6 +97,13 @@ public class Main {
                 }
                 tokens.add("1>");
                 i++;
+            } else if (ch == '2' && i + 2 < input.length() && input.substring(i, i + 3).equals("2>>")) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add("2>>");
+                i += 2;
             } else if (ch == '2' && i + 1 < input.length() && input.charAt(i + 1) == '>') {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
@@ -152,6 +159,7 @@ public class Main {
             String redirectStdoutFile = null;
             String redirectStderrFile = null;
             boolean appendStdout = false;
+            boolean appendStderr = false;
 
             // Extract redirection operators and their target files cleanly
             for (int i = 0; i < parts.size(); i++) {
@@ -173,6 +181,14 @@ public class Main {
                 } else if (token.equals("2>")) {
                     if (i + 1 < parts.size()) {
                         redirectStderrFile = parts.get(i + 1);
+                        appendStderr = false;
+                        parts = new ArrayList<>(parts.subList(0, i));
+                    }
+                    break;
+                } else if (token.equals("2>>")) {
+                    if (i + 1 < parts.size()) {
+                        redirectStderrFile = parts.get(i + 1);
+                        appendStderr = true;
                         parts = new ArrayList<>(parts.subList(0, i));
                     }
                     break;
@@ -211,7 +227,9 @@ public class Main {
                     try {
                         File f = new File(redirectStderrFile);
                         if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                        f.createNewFile();
+                        if (!f.exists()) {
+                            f.createNewFile();
+                        }
                     } catch (Exception ignored) {}
                 }
             }
@@ -235,7 +253,9 @@ public class Main {
                     try {
                         File f = new File(redirectStderrFile);
                         if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                        f.createNewFile();
+                        if (!f.exists()) {
+                            f.createNewFile();
+                        }
                     } catch (Exception ignored) {}
                 }
             }
@@ -264,14 +284,16 @@ public class Main {
                         if (redirectStderrFile != null) {
                             File f = new File(redirectStderrFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                            f.createNewFile();
+                            if (!f.exists()) {
+                                f.createNewFile();
+                            }
                         }
                     } else {
                         String errMsg = "cd: " + path + ": No such file or directory";
                         if (redirectStderrFile != null) {
                             File f = new File(redirectStderrFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                            try (java.io.PrintWriter pw = new java.io.PrintWriter(f)) {
+                            try (java.io.PrintWriter pw = new java.io.PrintWriter(new FileWriter(f, appendStderr))) {
                                 pw.println(errMsg);
                             } catch (Exception e) {
                                 e.printStackTrace();
@@ -285,7 +307,7 @@ public class Main {
                     if (redirectStderrFile != null) {
                         File f = new File(redirectStderrFile);
                         if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                        try (java.io.PrintWriter pw = new java.io.PrintWriter(f)) {
+                        try (java.io.PrintWriter pw = new java.io.PrintWriter(new FileWriter(f, appendStderr))) {
                             pw.println(errMsg);
                         } catch (Exception ex) {
                             ex.printStackTrace();
@@ -335,7 +357,9 @@ public class Main {
                     try {
                         File f = new File(redirectStderrFile);
                         if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                        f.createNewFile();
+                        if (!f.exists()) {
+                            f.createNewFile();
+                        }
                     } catch (Exception ignored) {}
                 }
             }
@@ -364,7 +388,12 @@ public class Main {
                         if (redirectStderrFile != null) {
                             File f = new File(redirectStderrFile);
                             if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                            pb.redirectError(f);
+                            
+                            if (appendStderr) {
+                                pb.redirectError(ProcessBuilder.Redirect.appendTo(f));
+                            } else {
+                                pb.redirectError(f);
+                            }
                         } else {
                             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                         }
@@ -382,7 +411,7 @@ public class Main {
                     if (redirectStderrFile != null) {
                         File f = new File(redirectStderrFile);
                         if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                        try (java.io.PrintWriter pw = new java.io.PrintWriter(f)) {
+                        try (java.io.PrintWriter pw = new java.io.PrintWriter(new FileWriter(f, appendStderr))) {
                             pw.println(errMsg);
                         } catch (Exception e) {
                             e.printStackTrace();
