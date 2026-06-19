@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.util.Scanner;
 
 public class Main {
 
+    // Helper class to store background job metadata
     private static class BackgroundJob {
         int id;
         long pid;
@@ -32,6 +34,7 @@ public class Main {
     private static File currentDirectory = new File(System.getProperty("user.dir"));
     private static List<BackgroundJob> jobsList = new ArrayList<>();
 
+    // Shared reaping engine used automatically BEFORE each prompt
     private static void automaticPromptReap() {
         int totalJobs = jobsList.size();
         if (totalJobs == 0) return;
@@ -94,9 +97,11 @@ public class Main {
                 output = String.join(" ", parts.subList(1, parts.size()));
             }
             out.println(output);
+            out.flush();
         } 
         else if (command.equals("pwd")) {
             out.println(currentDirectory.getAbsolutePath());
+            out.flush();
         } 
         else if (command.equals("type")) {
             if (parts.size() < 2) return;
@@ -111,6 +116,7 @@ public class Main {
                     out.println(cmd + ": not found");
                 }
             }
+            out.flush();
         }
         else if (command.equals("cd")) {
             if (parts.size() < 2) return;
@@ -141,6 +147,7 @@ public class Main {
                 String formattedStatus = String.format("%-24s", job.status);
                 out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
             }
+            out.flush();
         }
     }
 
@@ -262,7 +269,7 @@ public class Main {
                 }
 
                 try {
-                    // Path A: Purely external commands use native ProcessBuilder pipelines
+                    // Path A: Purely external commands use native operating system pipelines
                     if (!containsBuiltIn) {
                         List<ProcessBuilder> builders = new ArrayList<>();
                         for (List<String> stage : pipelineStages) {
@@ -298,7 +305,7 @@ public class Main {
                         continue;
                     }
 
-                    // Path B: Threaded stream handling for pipelines containing built-ins
+                    // Path B: Dynamic manual multi-stage piping for segments containing shell built-ins
                     List<Thread> pipelineThreads = new ArrayList<>();
                     List<Process> externalProcesses = new ArrayList<>();
                     InputStream currentIn = System.in;
@@ -317,7 +324,8 @@ public class Main {
                             stageOut = pipedOut;
                             currentIn = nextInPipe;
                         } else {
-                            stageOut = System.out;
+                            // Write final stage output to a temporary memory array instead of blocking System.out
+                            stageOut = new ByteArrayOutputStream();
                         }
 
                         Thread stageThread;
@@ -326,9 +334,7 @@ public class Main {
                                 try (PrintStream ps = new PrintStream(stageOut, true)) {
                                     executeBuiltIn(stageArgs, stageIn, ps);
                                 } finally {
-                                    if (!isLastStage) {
-                                        try { stageOut.close(); } catch (IOException ignored) {}
-                                    }
+                                    try { stageOut.close(); } catch (IOException ignored) {}
                                 }
                             });
                         } else {
@@ -353,33 +359,33 @@ public class Main {
                                             }
                                         }
                                     }
-                                    if (!isLastStage) {
-                                        try (InputStream procIn = process.getInputStream();
-                                             OutputStream outDest = stageOut) {
-                                            byte[] buffer = new byte[1024];
-                                            int read;
-                                            while ((read = procIn.read(buffer)) != -1) {
-                                                outDest.write(buffer, 0, read);
-                                                outDest.flush();
-                                            }
-                                        }
-                                    } else {
-                                        try (InputStream procIn = process.getInputStream();
-                                             OutputStream outDest = System.out) {
-                                            procIn.transferTo(outDest);
+                                    try (InputStream procIn = process.getInputStream();
+                                         OutputStream outDest = stageOut) {
+                                        byte[] buffer = new byte[1024];
+                                        int read;
+                                        while ((read = procIn.read(buffer)) != -1) {
+                                            outDest.write(buffer, 0, read);
+                                            outDest.flush();
                                         }
                                     }
                                 } catch (IOException ignored) {
                                 } finally {
-                                    if (!isLastStage) {
-                                        try { stageOut.close(); } catch (IOException ignored) {}
-                                    }
+                                    try { stageOut.close(); } catch (IOException ignored) {}
                                 }
                             });
                         }
 
                         stageThread.start();
                         pipelineThreads.add(stageThread);
+
+                        // If it's the last stage, wait for it to complete and print its contents
+                        if (isLastStage) {
+                            stageThread.join();
+                            if (stageOut instanceof ByteArrayOutputStream) {
+                                System.out.print(((ByteArrayOutputStream) stageOut).toString());
+                                System.out.flush();
+                            }
+                        }
                     }
 
                     if (!isBackground) {
