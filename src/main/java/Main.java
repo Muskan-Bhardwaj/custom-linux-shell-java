@@ -1,11 +1,4 @@
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
-import java.io.PrintStream;
+import java.io.*;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -13,6 +6,7 @@ import java.util.Scanner;
 
 public class Main {
 
+    // Helper class to store background job metadata
     private static class BackgroundJob {
         int id;
         long pid;
@@ -84,7 +78,6 @@ public class Main {
         return cmd.equals("echo") || cmd.equals("exit") || cmd.equals("type") || cmd.equals("pwd") || cmd.equals("cd") || cmd.equals("jobs");
     }
 
-    // Executes a built-in command writing to an explicit PrintStream and reading from an InputStream
     private static void executeBuiltIn(List<String> parts, InputStream in, PrintStream out) {
         if (parts.isEmpty()) return;
         String command = parts.get(0);
@@ -107,7 +100,7 @@ public class Main {
             } else {
                 String executable = findExecutable(cmd);
                 if (executable != null) {
-                    out.println(cmd + " is " + executable);
+                    out.println(cmd + " is " + executable;
                 } else {
                     out.println(cmd + ": not found");
                 }
@@ -236,6 +229,50 @@ public class Main {
                 List<String> parts2 = new ArrayList<>(parts.subList(pipeIndex + 1, parts.size()));
                 if (parts1.isEmpty() || parts2.isEmpty()) continue;
 
+                boolean b1Builtin = isBuiltIn(parts1.get(0));
+                boolean b2Builtin = isBuiltIn(parts2.get(0));
+
+                // CRITICAL FIX: If both commands are external, leverage native OS pipelines.
+                // This eliminates JVM stream byte buffering issues for continuous streaming like 'tail -f'.
+                if (!b1Builtin && !b2Builtin) {
+                    try {
+                        ProcessBuilder pb1 = new ProcessBuilder(parts1);
+                        ProcessBuilder pb2 = new ProcessBuilder(parts2);
+                        pb1.directory(currentDirectory);
+                        pb2.directory(currentDirectory);
+
+                        pb1.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                        pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                        List<Process> processes = ProcessBuilder.startPipeline(List.of(pb1, pb2));
+
+                        if (!isBackground) {
+                            for (Process p : processes) {
+                                p.waitFor();
+                            }
+                        } else {
+                            Process finalProcess = processes.get(processes.size() - 1);
+                            int assignedJobId = 1;
+                            if (!jobsList.isEmpty()) {
+                                int maxId = 0;
+                                for (BackgroundJob job : jobsList) {
+                                    if (job.id > maxId) maxId = job.id;
+                                }
+                                assignedJobId = maxId + 1;
+                            }
+                            System.out.println("[" + assignedJobId + "] " + finalProcess.pid());
+                            String cmdString = String.join(" ", parts) + " &";
+                            jobsList.add(new BackgroundJob(assignedJobId, finalProcess.pid(), cmdString, "Running", finalProcess));
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                    continue;
+                }
+
+                // If at least one command is a shell built-in, execute with manual threaded piping + active flushes
                 try {
                     PipedOutputStream pipedOut = new PipedOutputStream();
                     PipedInputStream pipedIn = new PipedInputStream(pipedOut);
@@ -243,10 +280,9 @@ public class Main {
                     Thread t1;
                     Process p1 = null;
 
-                    // --- COMMAND 1 RUNNER ---
-                    if (isBuiltIn(parts1.get(0))) {
+                    if (b1Builtin) {
                         t1 = new Thread(() -> {
-                            try (PrintStream out = new PrintStream(pipedOut)) {
+                            try (PrintStream out = new PrintStream(pipedOut, true)) { // Auto-flush enabled
                                 executeBuiltIn(parts1, System.in, out);
                             }
                         });
@@ -262,14 +298,18 @@ public class Main {
                         t1 = new Thread(() -> {
                             try (InputStream procIn = finalP1.getInputStream();
                                  OutputStream pipeOut = pipedOut) {
-                                procIn.transferTo(pipeOut);
+                                byte[] buffer = new byte[1024];
+                                int bytesRead;
+                                while ((bytesRead = procIn.read(buffer)) != -1) {
+                                    pipeOut.write(buffer, 0, bytesRead);
+                                    pipeOut.flush(); // Instantly push streamed chunks down the pipeline
+                                }
                             } catch (IOException ignored) {}
                         });
                         t1.start();
                     }
 
-                    // --- COMMAND 2 RUNNER ---
-                    if (isBuiltIn(parts2.get(0))) {
+                    if (b2Builtin) {
                         Thread t2 = new Thread(() -> {
                             executeBuiltIn(parts2, pipedIn, System.out);
                             try { pipedIn.close(); } catch (IOException ignored) {}
@@ -291,7 +331,12 @@ public class Main {
                         Thread t2 = new Thread(() -> {
                             try (InputStream pipeIn = pipedIn;
                                  OutputStream procOut = p2.getOutputStream()) {
-                                pipeIn.transferTo(procOut);
+                                byte[] buffer = new byte[1024];
+                                int bytesRead;
+                                while ((bytesRead = pipeIn.read(buffer)) != -1) {
+                                    procOut.write(buffer, 0, bytesRead);
+                                    procOut.flush();
+                                }
                             } catch (IOException ignored) {}
                         });
                         t2.start();
