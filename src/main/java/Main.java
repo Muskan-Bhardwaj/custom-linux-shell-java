@@ -220,7 +220,6 @@ public class Main {
         boolean skipAutomaticReap = false;
 
         while (true) {
-            // Only execute background reaping if the previous command wasn't "jobs"
             if (!skipAutomaticReap) {
                 automaticPromptReap();
             }
@@ -430,10 +429,9 @@ public class Main {
                 break;
             } 
             else if (command.equals("jobs")) {
-                skipAutomaticReap = true; // Block the standard prompt reaper next loop sequence
+                skipAutomaticReap = true;
                 int totalJobs = jobsList.size();
 
-                // Step 1: Inline status update cleanly
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     if (job.status.equals("Running") && !job.process.isAlive()) {
@@ -444,7 +442,6 @@ public class Main {
                     }
                 }
                 
-                // Step 2: Print integrated entries sequentially 
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = jobsList.get(i);
                     char marker = ' ';
@@ -455,7 +452,6 @@ public class Main {
                     System.out.println("[" + job.id + "]" + marker + "  " + formattedStatus + job.command);
                 }
 
-                // Step 3: Purge processed items
                 Iterator<BackgroundJob> iterator = jobsList.iterator();
                 while (iterator.hasNext()) {
                     BackgroundJob job = iterator.next();
@@ -473,6 +469,18 @@ public class Main {
                         outStream = new PrintStream(new FileOutputStream(f, appendStdout));
                     } catch (Exception e) { e.printStackTrace(); }
                 }
+
+                // FIX: Ensure un-triggered stderr redirection files for built-ins are cleanly created empty
+                if (redirectStderrFile != null) {
+                    try {
+                        File f = new File(redirectStderrFile);
+                        if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                        if (!f.exists()) {
+                            f.createNewFile();
+                        }
+                    } catch (Exception ignored) {}
+                }
+
                 executeBuiltIn(parts, System.in, outStream);
                 if (outStream != System.out) outStream.close();
             } 
@@ -521,6 +529,5 @@ public class Main {
                 }
             }
         }
-        sc.close();
     }
 }
